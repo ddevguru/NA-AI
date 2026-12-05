@@ -1,5 +1,9 @@
-const _rawApi = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api";
-const _withProto = _rawApi.startsWith("http") ? _rawApi : `https://${_rawApi}`;
+const _rawApi = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api").trim();
+const _hostFixed =
+  !_rawApi.startsWith("http") && !_rawApi.includes(".") && !_rawApi.startsWith("localhost")
+    ? `${_rawApi}.onrender.com`
+    : _rawApi;
+const _withProto = _hostFixed.startsWith("http") ? _hostFixed : `https://${_hostFixed}`;
 const API_BASE = _withProto.endsWith("/api") ? _withProto : `${_withProto.replace(/\/$/, "")}/api`;
 
 export function getAuthToken(): string | null {
