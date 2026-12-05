@@ -156,7 +156,13 @@ def _build_local_pedagogical_lesson(
     100% self-hosted grounded Biology lesson synthesizer.
     Builds structured whiteboard blocks strictly from retrieved PDF & YouTube chunks.
     """
-    q_terms = {w.lower() for w in re.findall(r"[a-zA-Z]{4,}", question)}
+    q_normalized = re.sub(r"\bmayer\b", "mayr", question, flags=re.IGNORECASE)
+    q_terms = {w.lower() for w in re.findall(r"[a-zA-Z]{4,}", q_normalized)}
+    q_phrases = [
+        p.strip()
+        for p in re.findall(r"\b[a-zA-Z]{4,}\s+[a-zA-Z]{4,}\b", q_normalized.lower())
+        if not p.startswith(("what ", "who ", "explain ", "define ", "which "))
+    ]
 
     def make_ref(c: RetrievedChunk) -> SourceRefItem:
         return SourceRefItem(
@@ -185,7 +191,8 @@ def _build_local_pedagogical_lesson(
             seen_sent.add(norm)
             s_terms = {w.lower() for w in re.findall(r"[a-zA-Z]{4,}", sent)}
             overlap = len(q_terms & s_terms)
-            score = c.combined_score + (0.18 * overlap)
+            phrase_bonus = sum(0.55 for p in q_phrases if p in norm)
+            score = (c.combined_score * 0.6) + (0.45 * overlap) + phrase_bonus
             ranked_sentences.append((score, sent, c))
 
     ranked_sentences.sort(key=lambda x: x[0], reverse=True)

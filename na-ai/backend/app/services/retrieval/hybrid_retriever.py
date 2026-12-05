@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
@@ -9,6 +10,28 @@ from app.core.config import get_settings
 from app.core.database import check_pgvector_available
 from app.models.entities import ContentChunk, KnowledgeSource, Subject
 from app.services.embeddings.openai_embeddings import generate_embeddings
+
+
+COMMON_BIO_MISSPELLINGS = {
+    "mayer": "mayr",
+    "meyer": "mayr",
+    "linneus": "linnaeus",
+    "lineus": "linnaeus",
+    "taxanomy": "taxonomy",
+    "herbariam": "herbarium",
+    "phylogeni": "phylogeny",
+    "nomenclatur": "nomenclature",
+    "mangiferra": "mangifera",
+    "chloroplst": "chloroplast",
+    "photosyntheis": "photosynthesis",
+}
+
+
+def normalize_biology_query(query: str) -> str:
+    """Fix common Biology proper-noun and scientific spelling variants before retrieval."""
+    tokens = re.split(r"(\W+)", query)
+    fixed = [COMMON_BIO_MISSPELLINGS.get(t.lower(), t) for t in tokens]
+    return "".join(fixed)
 
 
 @dataclass
@@ -70,6 +93,7 @@ def hybrid_retrieve(
     if not subj or (not subj.is_enabled and not include_unpublished):
         return []
 
+    query = normalize_biology_query(query)
     query_embedding = generate_embeddings([query])[0]
 
     # Base SQLAlchemy filter
