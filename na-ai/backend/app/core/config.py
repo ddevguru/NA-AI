@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import List
@@ -28,7 +29,7 @@ class Settings(BaseSettings):
     # Self-Hosted Local AI Configuration (Zero external API keys needed)
     # AI_PROVIDER: 'local' (built-in Python RAG + Pedagogical Synthesizer) or 'ollama' (local Ollama server)
     AI_PROVIDER: str = "local"
-    EMBEDDING_BACKEND: str = "sentence_transformers"  # 'sentence_transformers' | 'lightweight'
+    EMBEDDING_BACKEND: str = "lightweight" if os.environ.get("RENDER") else "sentence_transformers"
     LOCAL_EMBEDDING_MODEL: str = "all-MiniLM-L6-v2"
     EMBEDDING_DIMENSIONS: int = 384
     OLLAMA_BASE_URL: str = "http://localhost:11434"
