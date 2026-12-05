@@ -1,8 +1,6 @@
 from functools import lru_cache
 from typing import List
 
-from sentence_transformers import SentenceTransformer
-
 from app.core.config import get_settings
 
 
@@ -11,7 +9,9 @@ class ConfigurationError(RuntimeError):
 
 
 @lru_cache(maxsize=1)
-def _get_local_embedding_model() -> SentenceTransformer:
+def _get_local_embedding_model():
+    from sentence_transformers import SentenceTransformer
+
     settings = get_settings()
     return SentenceTransformer(settings.LOCAL_EMBEDDING_MODEL)
 
