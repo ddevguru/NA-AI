@@ -57,5 +57,8 @@ services:
       - key: NODE_VERSION
         value: "22.13.1"
       - key: NEXT_PUBLIC_API_URL
-        value: https://na-ai-backend.onrender.com/api
+        fromService:
+          type: web
+          name: na-ai-backend
+          property: host
 

@@ -1,4 +1,6 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api";
+const _rawApi = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api";
+const _withProto = _rawApi.startsWith("http") ? _rawApi : `https://${_rawApi}`;
+const API_BASE = _withProto.endsWith("/api") ? _withProto : `${_withProto.replace(/\/$/, "")}/api`;
 
 export function getAuthToken(): string | null {
   if (typeof window === "undefined") return null;

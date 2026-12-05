@@ -45,7 +45,8 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 def register_student(payload: RegisterRequest, db: Session = Depends(get_db)):
-    if db.query(User).filter(User.email == payload.email).first():
+    email_clean = payload.email.strip().lower()
+    if db.query(User).filter(User.email == email_clean).first():
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Email is already registered",
@@ -55,7 +56,7 @@ def register_student(payload: RegisterRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=500, detail="Student role not initialized")
 
     user = User(
-        email=payload.email,
+        email=email_clean,
         full_name=payload.full_name,
         hashed_password=get_password_hash(payload.password),
         role_id=student_role.id,
