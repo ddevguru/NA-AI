@@ -35,6 +35,8 @@ services:
         value: "720"
       - key: AI_PROVIDER
         value: local
+      - key: EMBEDDING_BACKEND
+        value: lightweight
       - key: LOCAL_EMBEDDING_MODEL
         value: all-MiniLM-L6-v2
       - key: EMBEDDING_DIMENSIONS

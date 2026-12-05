@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     # Self-Hosted Local AI Configuration (Zero external API keys needed)
     # AI_PROVIDER: 'local' (built-in Python RAG + Pedagogical Synthesizer) or 'ollama' (local Ollama server)
     AI_PROVIDER: str = "local"
+    EMBEDDING_BACKEND: str = "sentence_transformers"  # 'sentence_transformers' | 'lightweight'
     LOCAL_EMBEDDING_MODEL: str = "all-MiniLM-L6-v2"
     EMBEDDING_DIMENSIONS: int = 384
     OLLAMA_BASE_URL: str = "http://localhost:11434"
