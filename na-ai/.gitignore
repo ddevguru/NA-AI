@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Environment & Secrets
+.env
+backend/.env
+frontend/.env.local
+
+# Private Storage (PDFs, Diagrams, Audio)
+backend/storage/
+
+# Node / Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+npm-debug.log*
+

@@ -1,0 +1,156 @@
+.layout {
+  display: grid;
+  grid-template-columns: 290px 1fr;
+  min-height: 100vh;
+  background: var(--white);
+}
+
+.sidebar {
+  background: var(--white);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  padding: 18px;
+  gap: 14px;
+  border-right: 1.5px solid var(--border);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 14px;
+}
+
+.brandTag {
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  color: var(--orange);
+  font-weight: 700;
+}
+
+.brandTitle {
+  color: var(--text);
+  font-size: 1.45rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.modeGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.modeBtn {
+  padding: 7px 6px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--white);
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  transition: all 0.15s ease;
+}
+
+.modeBtnActive {
+  background: var(--orange);
+  color: var(--white);
+  border-color: var(--orange);
+}
+
+.historyList {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.historyItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid transparent;
+  color: var(--text);
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.historyItemActive {
+  background: var(--orange-soft);
+  border-color: var(--orange);
+  color: var(--orange-dark);
+  font-weight: 600;
+}
+
+.mainArea {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  background: #FFFDFB;
+}
+
+.topBar {
+  background: var(--white);
+  border-bottom: 1.5px solid var(--border);
+  padding: 12px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.workspace {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 24px;
+}
+
+.inputBar {
+  background: var(--white);
+  border-top: 1.5px solid var(--border);
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mobileMenuBtn {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+  .sidebar {
+    border-right: none;
+    border-bottom: 1.5px solid var(--border);
+    max-height: 340px;
+  }
+  .sidebarCollapsed {
+    display: none;
+  }
+  .mobileMenuBtn {
+    display: inline-flex;
+  }
+  .mainArea {
+    height: auto;
+    min-height: 85vh;
+  }
+  .workspace {
+    padding: 14px;
+  }
+  .inputBar {
+    padding: 10px 12px;
+    flex-wrap: wrap;
+  }
+}
