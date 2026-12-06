@@ -87,27 +87,31 @@ def run_pdf_ingestion_job(source_id: int, version_id: int, job_id: int) -> None:
         ).update({"is_active": False})
 
         pgvector_ok = check_pgvector_available()
+        chunk_rows = []
         for chunk, emb in zip(result.chunks, embeddings):
-            row = ContentChunk(
-                source_id=source.id,
-                version_id=version.id,
-                subject_id=source.subject_id,
-                class_id=source.class_id,
-                chapter_id=source.chapter_id,
-                topic_id=source.topic_id,
-                chunk_index=chunk.chunk_index,
-                content_type=chunk.content_type,
-                text_content=chunk.text_content,
-                page_number=chunk.page_number,
-                token_count=chunk.token_count,
-                metadata_json=chunk.metadata_json,
-                embedding_json=emb,
-                search_tsv=func.to_tsvector("english", chunk.text_content),
-                is_active=True,
+            chunk_rows.append(
+                ContentChunk(
+                    source_id=source.id,
+                    version_id=version.id,
+                    subject_id=source.subject_id,
+                    class_id=source.class_id,
+                    chapter_id=source.chapter_id,
+                    topic_id=source.topic_id,
+                    chunk_index=chunk.chunk_index,
+                    content_type=chunk.content_type,
+                    text_content=chunk.text_content,
+                    page_number=chunk.page_number,
+                    token_count=chunk.token_count,
+                    metadata_json=chunk.metadata_json,
+                    embedding_json=emb,
+                    search_tsv=func.to_tsvector("english", chunk.text_content),
+                    is_active=True,
+                )
             )
-            db.add(row)
+        db.add_all(chunk_rows)
+        if pgvector_ok:
             db.flush()
-            if pgvector_ok:
+            for row, emb in zip(chunk_rows, embeddings):
                 emb_str = "[" + ",".join(f"{x:.8f}" for x in emb) + "]"
                 db.execute(
                     text("UPDATE na_ai_content_chunks SET embedding = :vec WHERE id = :cid"),
@@ -194,28 +198,32 @@ def run_youtube_ingestion_job(source_id: int, version_id: int, job_id: int) -> N
         ).update({"is_active": False})
 
         pgvector_ok = check_pgvector_available()
+        yt_rows = []
         for chunk, emb in zip(yt_result.chunks, embeddings):
-            row = ContentChunk(
-                source_id=source.id,
-                version_id=version.id,
-                subject_id=source.subject_id,
-                class_id=source.class_id,
-                chapter_id=source.chapter_id,
-                topic_id=source.topic_id,
-                chunk_index=chunk.chunk_index,
-                content_type="transcript",
-                text_content=chunk.text_content,
-                timestamp_start=chunk.timestamp_start,
-                timestamp_end=chunk.timestamp_end,
-                token_count=chunk.token_count,
-                metadata_json={"method": yt_result.transcription_method},
-                embedding_json=emb,
-                search_tsv=func.to_tsvector("english", chunk.text_content),
-                is_active=True,
+            yt_rows.append(
+                ContentChunk(
+                    source_id=source.id,
+                    version_id=version.id,
+                    subject_id=source.subject_id,
+                    class_id=source.class_id,
+                    chapter_id=source.chapter_id,
+                    topic_id=source.topic_id,
+                    chunk_index=chunk.chunk_index,
+                    content_type="transcript",
+                    text_content=chunk.text_content,
+                    timestamp_start=chunk.timestamp_start,
+                    timestamp_end=chunk.timestamp_end,
+                    token_count=chunk.token_count,
+                    metadata_json={"method": yt_result.transcription_method},
+                    embedding_json=emb,
+                    search_tsv=func.to_tsvector("english", chunk.text_content),
+                    is_active=True,
+                )
             )
-            db.add(row)
+        db.add_all(yt_rows)
+        if pgvector_ok:
             db.flush()
-            if pgvector_ok:
+            for row, emb in zip(yt_rows, embeddings):
                 emb_str = "[" + ",".join(f"{x:.8f}" for x in emb) + "]"
                 db.execute(
                     text("UPDATE na_ai_content_chunks SET embedding = :vec WHERE id = :cid"),

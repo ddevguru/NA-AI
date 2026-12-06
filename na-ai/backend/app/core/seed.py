@@ -245,3 +245,71 @@ def seed_initial_data(db: Session) -> None:
 
     db.commit()
 
+    # 7. Auto-import Chapter 1 bundle on fresh cloud/Render DB if no sources exist yet
+    import json
+    import os
+    from datetime import datetime, timezone
+    from pathlib import Path
+    from sqlalchemy import func
+    from app.models.entities import ContentChunk, KnowledgeSource, SourceVersion
+    from app.services.embeddings.openai_embeddings import generate_embeddings
+
+    bundle_path = Path(__file__).resolve().parents[2] / "seed_ch1_bundle.json"
+    if os.environ.get("RENDER") and bundle_path.exists() and db.query(KnowledgeSource).count() == 0:
+        admin_user = db.query(User).filter(User.email == "admin@indraprasthaneet.ac.in").first()
+        bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
+        for item in bundle:
+            src = KnowledgeSource(
+                title=item["title"],
+                source_type=item.get("source_type", "pdf"),
+                subject_id=bio_subject.id,
+                class_id=class_11.id,
+                chapter_id=item.get("chapter_id", 1),
+                description=item.get("description"),
+                tags=item.get("tags", []),
+                source_url=item.get("source_url"),
+                current_version_number=1,
+                processing_status="Published",
+                is_published=True,
+                published_at=datetime.now(timezone.utc),
+                created_by=admin_user.id if admin_user else None,
+            )
+            db.add(src)
+            db.flush()
+            ver = SourceVersion(
+                source_id=src.id,
+                version_number=1,
+                version_label="v1.0",
+                is_active=True,
+                created_by=admin_user.id if admin_user else None,
+            )
+            db.add(ver)
+            db.flush()
+            src.current_version_id = ver.id
+
+            raw_chunks = item.get("chunks", [])
+            texts = [c["text_content"] for c in raw_chunks if c.get("text_content")]
+            embeddings = generate_embeddings(texts)
+            rows = [
+                ContentChunk(
+                    source_id=src.id,
+                    version_id=ver.id,
+                    subject_id=src.subject_id,
+                    class_id=src.class_id,
+                    chapter_id=src.chapter_id,
+                    chunk_index=idx,
+                    content_type=c.get("content_type", "text"),
+                    text_content=c["text_content"],
+                    page_number=c.get("page_number"),
+                    timestamp_start=c.get("timestamp_start"),
+                    timestamp_end=c.get("timestamp_end"),
+                    token_count=c.get("token_count", 100),
+                    embedding_json=emb,
+                    search_tsv=func.to_tsvector("english", c["text_content"]),
+                    is_active=True,
+                )
+                for idx, (c, emb) in enumerate(zip(raw_chunks, embeddings))
+            ]
+            db.add_all(rows)
+        db.commit()
+

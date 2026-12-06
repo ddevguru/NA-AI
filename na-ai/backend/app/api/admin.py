@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import (
     APIRouter,
     BackgroundTasks,
+    Body,
     Depends,
     File,
     Form,
@@ -16,6 +17,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -472,6 +474,88 @@ def delete_source(source_id: int, db: Session = Depends(get_db), _=Depends(requi
     db.query(ContentChunk).filter(ContentChunk.source_id == source_id).update({"is_active": False})
     db.commit()
     return {"status": "deleted", "source_id": source_id}
+
+
+@router.post("/sources/import-bundle")
+def import_prechunked_bundle(
+    sources: List[Dict[str, Any]] = Body(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Fast-import pre-extracted Chapter sources & chunks (ideal for cloud deployments)."""
+    from app.services.embeddings.openai_embeddings import generate_embeddings
+
+    imported = 0
+    total_chunks = 0
+    for item in sources:
+        title = str(item.get("title", "")).strip()
+        if not title:
+            continue
+        existing = db.query(KnowledgeSource).filter(
+            KnowledgeSource.title == title, KnowledgeSource.is_deleted.is_(False)
+        ).first()
+        if existing:
+            continue
+
+        src = KnowledgeSource(
+            title=title,
+            source_type=item.get("source_type", "pdf"),
+            subject_id=int(item.get("subject_id", 1)),
+            class_id=int(item.get("class_id", 1)),
+            chapter_id=int(item.get("chapter_id", 1)),
+            description=item.get("description"),
+            tags=item.get("tags", []),
+            source_url=item.get("source_url"),
+            current_version_number=1,
+            processing_status="Published",
+            is_published=True,
+            published_at=datetime.now(timezone.utc),
+            created_by=current_user.id,
+        )
+        db.add(src)
+        db.flush()
+
+        ver = SourceVersion(
+            source_id=src.id,
+            version_number=1,
+            version_label="v1.0",
+            is_active=True,
+            created_by=current_user.id,
+        )
+        db.add(ver)
+        db.flush()
+        src.current_version_id = ver.id
+
+        raw_chunks = item.get("chunks", [])
+        texts = [c["text_content"] for c in raw_chunks if c.get("text_content")]
+        embeddings = generate_embeddings(texts)
+        rows = []
+        for idx, (c, emb) in enumerate(zip(raw_chunks, embeddings)):
+            rows.append(
+                ContentChunk(
+                    source_id=src.id,
+                    version_id=ver.id,
+                    subject_id=src.subject_id,
+                    class_id=src.class_id,
+                    chapter_id=src.chapter_id,
+                    chunk_index=idx,
+                    content_type=c.get("content_type", "text"),
+                    text_content=c["text_content"],
+                    page_number=c.get("page_number"),
+                    timestamp_start=c.get("timestamp_start"),
+                    timestamp_end=c.get("timestamp_end"),
+                    token_count=c.get("token_count", 100),
+                    embedding_json=emb,
+                    search_tsv=func.to_tsvector("english", c["text_content"]),
+                    is_active=True,
+                )
+            )
+        db.add_all(rows)
+        imported += 1
+        total_chunks += len(rows)
+
+    db.commit()
+    return {"imported_sources": imported, "imported_chunks": total_chunks}
 
 
 @router.get("/jobs", response_model=List[ProcessingJobOut])
