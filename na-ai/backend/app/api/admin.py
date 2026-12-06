@@ -409,6 +409,11 @@ def reprocess_source(
     ).first()
     if not source or not source.current_version_id:
         raise HTTPException(status_code=404, detail="Source not found")
+    if source.source_type == "pdf" and (not source.storage_ref or not Path(source.storage_ref).exists()):
+        raise HTTPException(
+            status_code=400,
+            detail="Pre-seeded bundle source is already indexed and published; no local PDF file to reprocess.",
+        )
 
     source.processing_status = "Queued"
     job = ProcessingJob(

@@ -424,7 +424,8 @@ def generate_grounded_lesson(
         include_unpublished=include_unpublished,
     )
 
-    if not retrieved or retrieved[0].combined_score < settings.RAG_MIN_SIMILARITY:
+    min_sim = 0.12 if settings.EMBEDDING_BACKEND.lower() == "lightweight" else settings.RAG_MIN_SIMILARITY
+    if not retrieved or retrieved[0].combined_score < min_sim:
         fallback = build_missing_info_lesson(subject_name, chapter_name, mode, question)
         return {
             "lesson": fallback,

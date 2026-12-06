@@ -113,8 +113,18 @@ def hybrid_retrieve(
     if chapter_id is not None:
         base_q = base_q.filter(ContentChunk.chapter_id == chapter_id)
 
-    # Full-text search scores via PostgreSQL ts_rank
-    ts_query = func.plainto_tsquery("english", query)
+    # Full-text search scores via PostgreSQL ts_rank (OR-based meaningful keywords so questions match naturally)
+    kw_tokens = [
+        w.lower()
+        for w in re.findall(r"[a-zA-Z]{3,}", query)
+        if w.lower() not in {"what", "who", "when", "where", "which", "how", "why", "explain", "define", "tell", "about", "the", "and", "for", "with", "from", "are", "was", "were"}
+    ]
+    if kw_tokens:
+        or_ts_expr = " | ".join(dict.fromkeys(kw_tokens))
+        ts_query = func.to_tsquery("english", or_ts_expr)
+    else:
+        ts_query = func.plainto_tsquery("english", query)
+
     fts_rows = (
         base_q.with_entities(
             ContentChunk.id,
@@ -127,6 +137,10 @@ def hybrid_retrieve(
     max_fts = max(fts_scores.values()) if fts_scores else 1.0
     if max_fts <= 0.0:
         max_fts = 1.0
+
+    is_lightweight = settings.EMBEDDING_BACKEND.lower() == "lightweight"
+    vec_weight = 0.35 if is_lightweight else 0.70
+    fts_weight = 0.65 if is_lightweight else 0.30
 
     # Vector similarity
     pgvector_ok = check_pgvector_available()
@@ -172,7 +186,7 @@ def hybrid_retrieve(
             cid = r[0]
             vec_sim = max(0.0, float(r[10] or 0.0))
             fts_norm = fts_scores.get(cid, 0.0) / max_fts
-            combined = 0.70 * vec_sim + 0.30 * fts_norm
+            combined = vec_weight * vec_sim + fts_weight * fts_norm
             candidates.append(
                 RetrievedChunk(
                     chunk_id=cid,
@@ -199,7 +213,7 @@ def hybrid_retrieve(
                 continue
             vec_sim = max(0.0, _cosine_similarity(query_embedding, emb))
             fts_norm = fts_scores.get(chunk.id, 0.0) / max_fts
-            combined = 0.70 * vec_sim + 0.30 * fts_norm
+            combined = vec_weight * vec_sim + fts_weight * fts_norm
             candidates.append(
                 RetrievedChunk(
                     chunk_id=chunk.id,

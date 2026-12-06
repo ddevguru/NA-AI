@@ -256,7 +256,12 @@ def seed_initial_data(db: Session) -> None:
 
     bundle_path = Path(__file__).resolve().parents[2] / "seed_ch1_bundle.json"
     if os.environ.get("RENDER") and bundle_path.exists():
-        # Mark any orphaned pre-restart Extracting/Processing jobs as Failed so they don't stay stuck
+        # Restore any bundle-seeded sources that were accidentally set to Failed on reprocess
+        db.query(KnowledgeSource).filter(
+            KnowledgeSource.is_published.is_(True),
+            KnowledgeSource.processing_status == "Failed",
+        ).update({"processing_status": "Published"}, synchronize_session=False)
+        # Mark any orphaned pre-restart Extracting/Processing jobs as Failed
         db.query(KnowledgeSource).filter(
             KnowledgeSource.processing_status.in_(["Extracting", "Processing", "Queued", "Transcribing", "Embedding"])
         ).update({"processing_status": "Failed"}, synchronize_session=False)
