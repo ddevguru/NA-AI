@@ -225,9 +225,15 @@ export default function AdminPage() {
   }
 
   async function sourceAction(id: number, action: "publish" | "unpublish" | "reprocess") {
-    await apiFetch(`/admin/sources/${id}/${action}`, { method: "POST" });
-    setMessage(`Source #${id} ${action} triggered.`);
-    refreshAll();
+    setError(null);
+    setMessage(null);
+    try {
+      await apiFetch(`/admin/sources/${id}/${action}`, { method: "POST" });
+      setMessage(`Source #${id} ${action} triggered.`);
+      refreshAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Failed to ${action} source #${id}`);
+    }
   }
 
   async function deleteSource(id: number) {
