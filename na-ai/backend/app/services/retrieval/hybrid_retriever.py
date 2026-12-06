@@ -142,7 +142,7 @@ def hybrid_retrieve(
     vec_weight = 0.35 if is_lightweight else 0.70
     fts_weight = 0.65 if is_lightweight else 0.30
 
-    # Vector similarity
+    # Vector similarity (use pgvector when populated, otherwise fall back cleanly to embedding_json)
     pgvector_ok = check_pgvector_available()
     candidates: List[RetrievedChunk] = []
 
@@ -181,7 +181,10 @@ def hybrid_retrieve(
             LIMIT :lim
             """
         )
-        rows = db.execute(sql, params).fetchall()
+        try:
+            rows = db.execute(sql, params).fetchall()
+        except Exception:
+            rows = []
         for r in rows:
             cid = r[0]
             vec_sim = max(0.0, float(r[10] or 0.0))
@@ -204,8 +207,9 @@ def hybrid_retrieve(
                     metadata_json=r[9] or {},
                 )
             )
-    else:
-        # Portable PostgreSQL fallback when pgvector C extension isn't installed on Windows PG 18
+
+    if not candidates:
+        # Fallback to portable JSONB embedding similarity (also handles seeded chunks where c.embedding is NULL)
         rows = base_q.all()
         for chunk, source in rows:
             emb = chunk.embedding_json
