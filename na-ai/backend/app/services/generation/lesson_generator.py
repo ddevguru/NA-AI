@@ -148,6 +148,66 @@ def _is_practice_source(chunk: RetrievedChunk) -> bool:
     return any(k in t for k in ("practice", "pyq", "sheet", "test"))
 
 
+def _check_ambiguous_topic(
+    question: str,
+    subject_name: str,
+    chapter_name: str,
+    mode: str,
+    retrieved: List[RetrievedChunk],
+) -> Optional[StructuredLessonSchema]:
+    """
+    If a student asks an ambiguous multi-context Biology term (e.g. 'Explain Prophase'
+    without specifying Mitosis or Meiosis) and multiple contexts exist in the retrieved
+    academy material, ask a concise teacher clarification before diving into both.
+    """
+    q_low = question.lower()
+    if any(w in q_low for w in ("mitosis", "meiosis", "both", "compare", "difference")):
+        return None
+
+    multi_context_terms = ("prophase", "metaphase", "anaphase", "telophase")
+    matched = next((t for t in multi_context_terms if re.search(rf"\b{t}\b", q_low)), None)
+    if not matched:
+        return None
+
+    corpus = " ".join(c.text_content.lower() for c in retrieved)
+    if "mitosis" in corpus and "meiosis" in corpus:
+        term_title = matched.title()
+        prompt_msg = (
+            f"{term_title} occurs in both Mitosis and Meiosis (Prophase I / II). "
+            f"Would you like the explanation of {term_title} in Mitosis, Meiosis, or Both?"
+        )
+        return StructuredLessonSchema(
+            schema_version="1.0",
+            lesson_title=f"Clarify Scope: {term_title}",
+            subject=subject_name,
+            chapter=chapter_name,
+            mode=mode,  # type: ignore[arg-type]
+            language="English",
+            is_grounded=True,
+            missing_info=False,
+            blocks=[
+                WhiteboardBlock(
+                    id="block_1",
+                    type="heading",
+                    content=f"{term_title}: Mitosis or Meiosis?",
+                    narration=prompt_msg,
+                    duration_estimate=6.0,
+                    source_refs=[],
+                ),
+                WhiteboardBlock(
+                    id="block_2",
+                    type="important_point",
+                    title="Choose Which One to Study",
+                    content=prompt_msg,
+                    narration="",
+                    duration_estimate=3.0,
+                    source_refs=[],
+                ),
+            ],
+        )
+    return None
+
+
 def _build_local_pedagogical_lesson(
     db: Session,
     question: str,
@@ -200,6 +260,14 @@ def _build_local_pedagogical_lesson(
             ranked_sentences.append((score, sent, c))
 
     ranked_sentences.sort(key=lambda x: x[0], reverse=True)
+    # Strict Topic Scoping: keep only sentences that actually overlap with the asked topic
+    # so NA does not spill over into neighboring topics (e.g., Metaphase when Prophase was asked).
+    topic_focused = [
+        (sc, s, c) for sc, s, c in ranked_sentences
+        if (q_terms & {w.lower() for w in re.findall(r"[a-zA-Z]{4,}", s)})
+    ]
+    if len(topic_focused) >= 2:
+        ranked_sentences = topic_focused
     top_chunks = theory_chunks[:3]
 
     blocks: List[WhiteboardBlock] = []
@@ -477,6 +545,21 @@ def generate_grounded_lesson(
                 "retrieved_chunks": retrieved,
                 "validation_warnings": ["Core topic terms were not found in explanatory academy material."],
             }
+
+    # Disambiguate multi-context topics (e.g., Prophase in Mitosis vs Meiosis) before teaching
+    clarification = _check_ambiguous_topic(
+        question=search_query,
+        subject_name=subject_name,
+        chapter_name=chapter_name,
+        mode=mode,
+        retrieved=retrieved,
+    )
+    if clarification is not None:
+        return {
+            "lesson": clarification,
+            "retrieved_chunks": retrieved,
+            "validation_warnings": [],
+        }
 
     # Try local Ollama LLM if configured, otherwise use built-in Local Pedagogical AI Engine
     parsed = _try_ollama_generation(question, subject_name, chapter_name, mode, retrieved)
