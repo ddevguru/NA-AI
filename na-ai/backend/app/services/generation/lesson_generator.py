@@ -25,12 +25,16 @@ VALIDATED_SVG_DIAGRAMS = [
 
 
 def contextualize_query(question: str, recent_messages: List[Message]) -> str:
-    """Resolve follow-up questions using recent student/assistant turns locally."""
+    """Resolve follow-up pronouns and diagram/practice requests using recent conversation turns."""
     if not recent_messages:
         return question
     q_lower = question.lower().strip()
-    pronouns = ("it", "its", "this", "that", "they", "their", "more", "explain further", "detail")
-    if len(q_lower.split()) <= 7 or any(re.search(rf"\b{p}\b", q_lower) for p in pronouns):
+    follow_up_cues = (
+        "it", "its", "this", "that", "they", "their", "more", "detail",
+        "diagram", "figure", "similar", "question", "questions", "mcq", "pyq",
+        "example", "examples", "iska", "uska", "batao", "dikhao",
+    )
+    if len(q_lower.split()) <= 8 or any(re.search(rf"\b{p}\b", q_lower) for p in follow_up_cues):
         last_student = [m.content for m in recent_messages if m.role == "student"]
         if last_student:
             return f"{last_student[-1]} {question}"
@@ -447,6 +451,8 @@ def generate_grounded_lesson(
         "examples", "rules", "features", "importance", "notes", "chapter", "topic",
         "biology", "neet", "question", "answer", "give", "write", "short", "detail",
         "details", "describe", "study", "material", "also", "called", "given",
+        "kya", "hai", "batao", "dikhao", "samjhao", "iska", "uska", "diagram",
+        "figure", "similar", "practice", "pyq", "mcq", "question", "questions",
     }
     norm_q = re.sub(r"\bmayer\b", "mayr", search_query.lower(), flags=re.IGNORECASE)
     core_terms = [

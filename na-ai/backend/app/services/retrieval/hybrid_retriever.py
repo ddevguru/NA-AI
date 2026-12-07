@@ -13,6 +13,7 @@ from app.services.embeddings.openai_embeddings import generate_embeddings
 
 
 COMMON_BIO_MISSPELLINGS = {
+    "ernt": "ernst",
     "mayer": "mayr",
     "meyer": "mayr",
     "linneus": "linnaeus",
@@ -120,6 +121,8 @@ def hybrid_retrieve(
         "difference", "between", "compare", "comparison", "types", "examples",
         "importance", "notes", "chapter", "topic", "biology", "neet", "question",
         "answer", "give", "write", "short", "detail", "details", "describe",
+        "kya", "hai", "batao", "dikhao", "samjhao", "iska", "uska", "diagram",
+        "figure", "similar", "practice", "pyq", "mcq",
     }
     kw_tokens = [
         w.lower()
