@@ -213,14 +213,21 @@ def _build_local_pedagogical_lesson(
         )
     )
 
-    # Block 2: Core Concept
-    intro_sents = [s for _, s, _ in ranked_sentences[:3]]
+    q_low = q_normalized.lower()
+    is_scientist_q = any(k in q_low for k in ("mayr", "linnaeus", "john ray", "darwin", "who is", "scientist"))
+    wants_diagram = any(k in q_low for k in ("diagram", "figure", "fig", "chart", "flowchart", "structure", "hierarchy", "binomial", "living"))
+    wants_practice = mode == "revision" or any(k in q_low for k in ("question", "questions", "mcq", "pyq", "practice", "similar", "quiz"))
+    wants_mango_table = any(k in q_low for k in ("mango", "human", "mangifera", "homo sapiens", "table 1.1", "classification table"))
+
+    # Block 2: Core Concept (for scientist questions, keep the clean focused first paragraph)
+    intro_count = 4 if is_scientist_q else 3
+    intro_sents = [s for _, s, _ in ranked_sentences[:intro_count]]
     intro_text = " ".join(intro_sents) if intro_sents else top_chunks[0].text_content[:400]
     blocks.append(
         WhiteboardBlock(
             id="block_2",
             type="definition" if mode in ("learn", "revision") else "paragraph",
-            title="Core Concept (From Academy Material)",
+            title="Scientist Profile & Contribution" if is_scientist_q else "Core Concept (From Academy Material)",
             content=intro_text,
             narration=intro_text,
             duration_estimate=max(5.0, round(len(intro_text.split()) / 2.4, 1)),
@@ -228,10 +235,9 @@ def _build_local_pedagogical_lesson(
         )
     )
 
-    # Block 3: Place Visual Biology Diagram right below Core Concept (so Figure 1.1 appears immediately!)
-    combined_corpus = question + " " + " ".join(c.text_content for c in top_chunks)
-    diag_id = _pick_diagram_id(combined_corpus)
-    pdf_diag = _find_relevant_pdf_diagram(db, top_chunks)
+    # Block 3: Visual Biology Diagram (only when relevant to the question or explicitly requested, never on scientist bios)
+    diag_id = _pick_diagram_id(q_low) if wants_diagram and not is_scientist_q else None
+    pdf_diag = _find_relevant_pdf_diagram(db, top_chunks) if wants_diagram and not is_scientist_q else None
     if diag_id or pdf_diag:
         diag_ref_source = pdf_diag["source"] if pdf_diag else top_chunks[0]
         blocks.append(
@@ -248,8 +254,8 @@ def _build_local_pedagogical_lesson(
             )
         )
 
-    # Block 4: Comparison Table when discussing taxonomic hierarchy / mango & human classification
-    if any(k in combined_corpus.lower() for k in ("taxonomic", "hierarchy", "mango", "human", "mangifera", "homo sapiens")):
+    # Block 4: Comparison Table ONLY when explicitly asked about Mango vs Human / Table 1.1
+    if wants_mango_table:
         table_narration = "Here is the comparison table of taxonomic categories for Mango and Human."
         blocks.append(
             WhiteboardBlock(
@@ -272,8 +278,8 @@ def _build_local_pedagogical_lesson(
             )
         )
 
-    # Block 5: Detailed Key Points (bullet_list) — exact 1-to-1 match with visible bullets
-    key_points = [s for _, s, _ in ranked_sentences[3:8]]
+    # Block 5: Detailed Key Points (skipped for scientist bios where 1st paragraph is enough)
+    key_points = [] if is_scientist_q else [s for _, s, _ in ranked_sentences[3:8]]
     if key_points:
         all_points_narration = " ".join(
             p if p.endswith((".", "!", "?")) else f"{p}." for p in key_points
@@ -290,10 +296,10 @@ def _build_local_pedagogical_lesson(
             )
         )
 
-    # Block 6: Practice / Similar NEET Questions with DISTINCT explanations (no repetition!)
+    # Block 6: Similar NEET Questions & Explanations ONLY when requested or in Revision mode
     mcq_items: List[str] = []
     used_explanations = set()
-    if practice_chunks:
+    if wants_practice and practice_chunks:
         for idx_p, c in enumerate(practice_chunks[:2]):
             for sent in _split_clean_sentences(c.text_content):
                 if re.search(r"[A-E]\s*-\s*[P-T]", sent) or len(sent.split()) < 8:
@@ -432,6 +438,39 @@ def generate_grounded_lesson(
             "retrieved_chunks": retrieved,
             "validation_warnings": ["No chunks met minimum relevance threshold."],
         }
+
+    # Strict Topic-Keyword Guard: ensure at least one core Biology topic word from the question
+    # actually appears in an explanatory sentence (not just an unrelated chunk or MCQ option).
+    generic_words = {
+        "what", "who", "when", "where", "which", "how", "why", "explain", "define",
+        "tell", "about", "difference", "between", "compare", "comparison", "types",
+        "examples", "rules", "features", "importance", "notes", "chapter", "topic",
+        "biology", "neet", "question", "answer", "give", "write", "short", "detail",
+        "details", "describe", "study", "material", "also", "called", "given",
+    }
+    norm_q = re.sub(r"\bmayer\b", "mayr", search_query.lower(), flags=re.IGNORECASE)
+    core_terms = [
+        w for w in re.findall(r"[a-zA-Z]{3,}", norm_q)
+        if w not in generic_words
+    ]
+    if core_terms:
+        all_retrieved_text = " ".join(c.text_content.lower() for c in retrieved[:5])
+        matched_terms = [t for t in core_terms if t in all_retrieved_text]
+        theory_candidates = [c for c in retrieved[:5] if not _is_practice_source(c)]
+        min_hits = max(1, (len(core_terms) + 1) // 2)
+        has_explanatory_hit = any(
+            sum(1 for t in core_terms if re.search(rf"\b{re.escape(t)}\b", sent.lower())) >= min_hits
+            and not _is_mcq_noise(sent)
+            for c in theory_candidates
+            for sent in _split_clean_sentences(c.text_content)
+        )
+        if not matched_terms or not has_explanatory_hit:
+            fallback = build_missing_info_lesson(subject_name, chapter_name, mode, question)
+            return {
+                "lesson": fallback,
+                "retrieved_chunks": retrieved,
+                "validation_warnings": ["Core topic terms were not found in explanatory academy material."],
+            }
 
     # Try local Ollama LLM if configured, otherwise use built-in Local Pedagogical AI Engine
     parsed = _try_ollama_generation(question, subject_name, chapter_name, mode, retrieved)

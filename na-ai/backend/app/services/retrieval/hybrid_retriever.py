@@ -113,11 +113,18 @@ def hybrid_retrieve(
     if chapter_id is not None:
         base_q = base_q.filter(ContentChunk.chapter_id == chapter_id)
 
-    # Full-text search scores via PostgreSQL ts_rank (OR-based meaningful keywords so questions match naturally)
+    # Full-text search scores via PostgreSQL ts_rank (OR-based meaningful Biology keywords)
+    generic_q_words = {
+        "what", "who", "when", "where", "which", "how", "why", "explain", "define",
+        "tell", "about", "the", "and", "for", "with", "from", "are", "was", "were",
+        "difference", "between", "compare", "comparison", "types", "examples",
+        "importance", "notes", "chapter", "topic", "biology", "neet", "question",
+        "answer", "give", "write", "short", "detail", "details", "describe",
+    }
     kw_tokens = [
         w.lower()
         for w in re.findall(r"[a-zA-Z]{3,}", query)
-        if w.lower() not in {"what", "who", "when", "where", "which", "how", "why", "explain", "define", "tell", "about", "the", "and", "for", "with", "from", "are", "was", "were"}
+        if w.lower() not in generic_q_words
     ]
     if kw_tokens:
         or_ts_expr = " | ".join(dict.fromkeys(kw_tokens))
