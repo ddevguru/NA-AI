@@ -136,7 +136,7 @@ def _is_mcq_noise(sentence: str) -> bool:
         "select the correct", "a - ", "b - ", "c - ",
     )):
         return True
-    if re.search(r"\(\d\)|^\d+\)|\[neet", lower):
+    if re.search(r"\(\d\)|^\d+\)|\b[1-4]\)|\[neet|___+", lower):
         return True
     if sentence.count("?") > 0 and len(sentence.split()) < 18:
         return True
@@ -239,8 +239,9 @@ def _build_local_pedagogical_lesson(
             citation_label=c.citation_label(),
         )
 
-    # Separate clean Theory chunks (NCERT / Allen / YouTube) from Practice Question chunks
-    theory_chunks = [c for c in retrieved if not _is_practice_source(c)] or retrieved
+    # Separate clean Theory chunks (NCERT / Academy / YouTube) from Practice Question chunks
+    pure_theory_chunks = [c for c in retrieved if not _is_practice_source(c)]
+    theory_chunks = pure_theory_chunks or retrieved
     practice_chunks = [c for c in retrieved if _is_practice_source(c)]
 
     # Rank clean explanatory sentences from Theory chunks
@@ -272,7 +273,8 @@ def _build_local_pedagogical_lesson(
     top_chunks = theory_chunks[:3]
 
     blocks: List[WhiteboardBlock] = []
-    lesson_title = question.strip().rstrip("?").title()[:90] or f"{chapter_name} Lesson"
+    stem_for_title = re.split(r"\([a-d1-4]\)", question, maxsplit=1, flags=re.IGNORECASE)[0].strip()
+    lesson_title = stem_for_title.rstrip("?").title()[:90] or f"{chapter_name} Lesson"
 
     # Block 1: Heading
     blocks.append(
@@ -287,16 +289,21 @@ def _build_local_pedagogical_lesson(
     )
 
     q_low = q_normalized.lower()
-    is_scientist_q = any(k in q_low for k in ("mayr", "linnaeus", "john ray", "darwin", "who is", "scientist"))
-    wants_diagram = any(k in q_low for k in ("diagram", "figure", "fig", "chart", "flowchart", "structure", "hierarchy", "binomial", "living"))
-    wants_practice = mode == "revision" or any(k in q_low for k in ("question", "questions", "mcq", "pyq", "practice", "similar", "quiz"))
-    wants_mango_table = any(k in q_low for k in ("mango", "human", "mangifera", "homo sapiens", "table 1.1", "classification table"))
+    stem_low = re.split(r"\([a-d1-4]\)", q_low, maxsplit=1)[0].strip()
+    is_scientist_q = any(k in stem_low for k in ("mayr", "linnaeus", "john ray", "darwin", "who is", "scientist"))
+    wants_diagram = any(k in stem_low for k in ("diagram", "figure", "fig", "chart", "flowchart", "structure", "hierarchy", "binomial"))
+    wants_practice = mode == "revision" or any(k in stem_low for k in ("similar question", "practice question", "mcq", "pyq", "quiz"))
+    wants_mango_table = (
+        any(k in stem_low for k in ("mango", "mangifera", "table 1.1", "classification table"))
+        or ("human" in stem_low and any(k in stem_low for k in ("taxonomic", "classification", "compare", "category", "categories")))
+    )
 
     # Detect if student pasted an MCQ with options (a)/(b)/(c)/(d) or (1)/(2)/(3)/(4)
     mcq_opts = re.findall(r"\(([a-d1-4])\)\s*([^\n(]+)", question, flags=re.IGNORECASE)
+    is_mcq_question = len(mcq_opts) >= 2
     mcq_answer_prefix = ""
-    if len(mcq_opts) >= 2:
-        theory_blob = " ".join(c.text_content.lower() for c in theory_chunks)
+    if is_mcq_question:
+        evidence_blob = " ".join(c.text_content.lower() for c in retrieved)
         matched_opts = []
         all_of_these_label = None
         for opt_lbl, opt_txt in mcq_opts:
@@ -305,23 +312,31 @@ def _build_local_pedagogical_lesson(
                 all_of_these_label = f"({opt_lbl}) {opt_clean}"
                 continue
             opt_words = [w.lower() for w in re.findall(r"[a-zA-Z]{4,}", opt_clean)]
-            if opt_words and any(w in theory_blob for w in opt_words):
+            if opt_words and any(w in evidence_blob for w in opt_words):
                 matched_opts.append(f"({opt_lbl}) {opt_clean}")
         if all_of_these_label and len(matched_opts) >= 2:
-            mcq_answer_prefix = f"Correct Answer: {all_of_these_label} — All of {', '.join(matched_opts)} are mentioned in the academy material. "
+            mcq_answer_prefix = f"Correct Answer: {all_of_these_label} — {', '.join(matched_opts)} are all non-reproducing examples in the academy material. "
         elif len(matched_opts) == 1:
             mcq_answer_prefix = f"Correct Answer: {matched_opts[0]}. "
 
-    # Block 2: Core Concept (concise: 1-2 sentences, or 4 for scientist bio)
-    intro_count = 4 if is_scientist_q else 2
+    # Block 2: Core Concept (concise: 1 sentence for MCQs, 2 for concepts, 4 for scientist bio)
+    intro_count = 4 if is_scientist_q else (1 if is_mcq_question else 2)
     intro_sents = [s for _, s, _ in ranked_sentences[:intro_count]]
-    intro_body = " ".join(intro_sents) if intro_sents else top_chunks[0].text_content[:350]
+    # Strip any trailing MCQ option numbers like '2) ...' if a practice sentence slipped in
+    clean_intro_sents = [re.split(r"\s+[1-4]\)\s+", s)[0].strip() for s in intro_sents]
+    if clean_intro_sents:
+        intro_body = " ".join(clean_intro_sents)
+    else:
+        raw_fallback = re.sub(r"www\.allen\.in|\[\s*\d+\s*\]|\ballen\b|NEET\s*:\s*Biology", " ", top_chunks[0].text_content, flags=re.IGNORECASE)
+        raw_fallback = re.sub(r"\(\d+\)[^.(]*", " ", raw_fallback)
+        raw_fallback = re.sub(r"\s+", " ", raw_fallback).strip()
+        intro_body = raw_fallback[:260]
     intro_text = f"{mcq_answer_prefix}{intro_body}".strip()
     blocks.append(
         WhiteboardBlock(
             id="block_2",
             type="definition" if mode in ("learn", "revision") else "paragraph",
-            title="Scientist Profile & Contribution" if is_scientist_q else "Core Concept (From Academy Material)",
+            title="Answer & Explanation" if is_mcq_question else ("Scientist Profile & Contribution" if is_scientist_q else "Core Concept"),
             content=intro_text,
             narration=intro_text,
             duration_estimate=max(5.0, round(len(intro_text.split()) / 2.4, 1)),
@@ -372,9 +387,9 @@ def _build_local_pedagogical_lesson(
             )
         )
 
-    # Block 5: Concise Key Points (2-3 crisp bullets; skipped for scientist bios)
+    # Block 5: Concise Key Points (2-3 crisp bullets; skipped for scientist bios & direct MCQs)
     max_bullets = 2 if mode == "doubt" else 3
-    key_points = [] if is_scientist_q else [s for _, s, _ in ranked_sentences[intro_count : intro_count + max_bullets]]
+    key_points = [] if (is_scientist_q or is_mcq_question) else [s for _, s, _ in ranked_sentences[intro_count : intro_count + max_bullets]]
     if key_points:
         all_points_narration = " ".join(
             p if p.endswith((".", "!", "?")) else f"{p}." for p in key_points
@@ -425,8 +440,8 @@ def _build_local_pedagogical_lesson(
             )
         )
 
-    # Block 6: Quick Summary (1 crisp takeaway sentence; omitted on scientist bios to keep it 1 paragraph)
-    if not is_scientist_q:
+    # Block 6: Quick Summary (1 crisp takeaway sentence; omitted on scientist bios & direct MCQs)
+    if not is_scientist_q and not is_mcq_question:
         summary_sents = [s for _, s, _ in ranked_sentences[intro_count + max_bullets : intro_count + max_bullets + 1]] or intro_sents[:1]
         summary_text = " ".join(summary_sents)
         blocks.append(

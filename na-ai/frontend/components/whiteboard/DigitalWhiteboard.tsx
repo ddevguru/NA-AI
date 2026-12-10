@@ -12,6 +12,7 @@ interface Props {
   activeBlockIndex: number;
   activeWordIndex: number;
   onSelectBlock?: (index: number) => void;
+  showCitations?: boolean;
 }
 
 const BOARD_NOTES = [
@@ -27,6 +28,7 @@ export default function DigitalWhiteboard({
   activeBlockIndex,
   activeWordIndex,
   onSelectBlock,
+  showCitations = false,
 }: Props) {
   const visibleBlocks = lesson.blocks.slice(0, visibleCount);
 
@@ -490,7 +492,7 @@ export default function DigitalWhiteboard({
               >
                 {renderBlockBody(block, idx, isActive)}
 
-                {block.source_refs && block.source_refs.length > 0 && (
+                {showCitations && block.source_refs && block.source_refs.length > 0 && (
                   <div style={{ marginTop: "8px", display: "flex", flexWrap: "wrap", gap: "6px" }}>
                     {block.source_refs.map((ref, rIdx) => (
                       <span

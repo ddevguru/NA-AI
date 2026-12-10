@@ -701,6 +701,7 @@ export default function AdminPage() {
                       visibleCount={testResult.lesson.blocks.length}
                       activeBlockIndex={0}
                       activeWordIndex={-1}
+                      showCitations={true}
                     />
                   </div>
                 </div>
