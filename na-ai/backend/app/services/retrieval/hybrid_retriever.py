@@ -52,13 +52,14 @@ class RetrievedChunk:
     metadata_json: Dict[str, Any]
 
     def citation_label(self) -> str:
+        clean_title = re.sub(r"\ballen\b", "Academy", self.source_title, flags=re.IGNORECASE)
         if self.source_type == "pdf" and self.page_number is not None:
-            return f"{self.source_title} (Page {self.page_number})"
+            return f"{clean_title} (Page {self.page_number})"
         if self.source_type == "youtube" and self.timestamp_start is not None:
             mins = int(self.timestamp_start // 60)
             secs = int(self.timestamp_start % 60)
-            return f"{self.source_title} ({mins:02d}:{secs:02d})"
-        return self.source_title
+            return f"{clean_title} ({mins:02d}:{secs:02d})"
+        return clean_title
 
 
 def _cosine_similarity(a: List[float], b: List[float]) -> float:

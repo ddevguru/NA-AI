@@ -229,9 +229,10 @@ def _build_local_pedagogical_lesson(
     ]
 
     def make_ref(c: RetrievedChunk) -> SourceRefItem:
+        clean_title = re.sub(r"\ballen\b", "Academy", c.source_title, flags=re.IGNORECASE)
         return SourceRefItem(
             source_id=c.source_id,
-            source_title=c.source_title,
+            source_title=clean_title,
             source_type=c.source_type,
             page_number=c.page_number,
             timestamp_start=c.timestamp_start,
@@ -291,10 +292,31 @@ def _build_local_pedagogical_lesson(
     wants_practice = mode == "revision" or any(k in q_low for k in ("question", "questions", "mcq", "pyq", "practice", "similar", "quiz"))
     wants_mango_table = any(k in q_low for k in ("mango", "human", "mangifera", "homo sapiens", "table 1.1", "classification table"))
 
-    # Block 2: Core Concept (for scientist questions, keep the clean focused first paragraph)
-    intro_count = 4 if is_scientist_q else 3
+    # Detect if student pasted an MCQ with options (a)/(b)/(c)/(d) or (1)/(2)/(3)/(4)
+    mcq_opts = re.findall(r"\(([a-d1-4])\)\s*([^\n(]+)", question, flags=re.IGNORECASE)
+    mcq_answer_prefix = ""
+    if len(mcq_opts) >= 2:
+        theory_blob = " ".join(c.text_content.lower() for c in theory_chunks)
+        matched_opts = []
+        all_of_these_label = None
+        for opt_lbl, opt_txt in mcq_opts:
+            opt_clean = opt_txt.strip()
+            if any(k in opt_clean.lower() for k in ("all of these", "all of the above", "both")):
+                all_of_these_label = f"({opt_lbl}) {opt_clean}"
+                continue
+            opt_words = [w.lower() for w in re.findall(r"[a-zA-Z]{4,}", opt_clean)]
+            if opt_words and any(w in theory_blob for w in opt_words):
+                matched_opts.append(f"({opt_lbl}) {opt_clean}")
+        if all_of_these_label and len(matched_opts) >= 2:
+            mcq_answer_prefix = f"Correct Answer: {all_of_these_label} — All of {', '.join(matched_opts)} are mentioned in the academy material. "
+        elif len(matched_opts) == 1:
+            mcq_answer_prefix = f"Correct Answer: {matched_opts[0]}. "
+
+    # Block 2: Core Concept (concise: 1-2 sentences, or 4 for scientist bio)
+    intro_count = 4 if is_scientist_q else 2
     intro_sents = [s for _, s, _ in ranked_sentences[:intro_count]]
-    intro_text = " ".join(intro_sents) if intro_sents else top_chunks[0].text_content[:400]
+    intro_body = " ".join(intro_sents) if intro_sents else top_chunks[0].text_content[:350]
+    intro_text = f"{mcq_answer_prefix}{intro_body}".strip()
     blocks.append(
         WhiteboardBlock(
             id="block_2",
@@ -350,8 +372,9 @@ def _build_local_pedagogical_lesson(
             )
         )
 
-    # Block 5: Detailed Key Points (skipped for scientist bios where 1st paragraph is enough)
-    key_points = [] if is_scientist_q else [s for _, s, _ in ranked_sentences[3:8]]
+    # Block 5: Concise Key Points (2-3 crisp bullets; skipped for scientist bios)
+    max_bullets = 2 if mode == "doubt" else 3
+    key_points = [] if is_scientist_q else [s for _, s, _ in ranked_sentences[intro_count : intro_count + max_bullets]]
     if key_points:
         all_points_narration = " ".join(
             p if p.endswith((".", "!", "?")) else f"{p}." for p in key_points
@@ -402,20 +425,21 @@ def _build_local_pedagogical_lesson(
             )
         )
 
-    # Block 6: Summary / NEET Takeaway — exact 1-to-1 match with visible summary
-    summary_sents = [s for _, s, _ in ranked_sentences[8:10]] or intro_sents[:2]
-    summary_text = " ".join(summary_sents)
-    blocks.append(
-        WhiteboardBlock(
-            id=f"block_{len(blocks) + 1}",
-            type="summary",
-            title="Quick Summary",
-            content=summary_text,
-            narration=summary_text,
-            duration_estimate=max(4.0, round(len(summary_text.split()) / 2.4, 1)),
-            source_refs=[make_ref(c) for c in top_chunks[:2]],
+    # Block 6: Quick Summary (1 crisp takeaway sentence; omitted on scientist bios to keep it 1 paragraph)
+    if not is_scientist_q:
+        summary_sents = [s for _, s, _ in ranked_sentences[intro_count + max_bullets : intro_count + max_bullets + 1]] or intro_sents[:1]
+        summary_text = " ".join(summary_sents)
+        blocks.append(
+            WhiteboardBlock(
+                id=f"block_{len(blocks) + 1}",
+                type="summary",
+                title="Quick Summary",
+                content=summary_text,
+                narration=summary_text,
+                duration_estimate=max(4.0, round(len(summary_text.split()) / 2.4, 1)),
+                source_refs=[make_ref(c) for c in top_chunks[:2]],
+            )
         )
-    )
 
     return StructuredLessonSchema(
         schema_version="1.0",
@@ -511,32 +535,39 @@ def generate_grounded_lesson(
             "validation_warnings": ["No chunks met minimum relevance threshold."],
         }
 
-    # Strict Topic-Keyword Guard: ensure at least one core Biology topic word from the question
-    # actually appears in an explanatory sentence (not just an unrelated chunk or MCQ option).
+    # Strict Topic-Keyword Guard: use stem before MCQ options so options don't dilute core_terms
+    stem_only = re.split(r"\([a-d1-4]\)", search_query, maxsplit=1, flags=re.IGNORECASE)[0]
     generic_words = {
         "what", "who", "when", "where", "which", "how", "why", "explain", "define",
         "tell", "about", "difference", "between", "compare", "comparison", "types",
         "examples", "rules", "features", "importance", "notes", "chapter", "topic",
         "biology", "neet", "question", "answer", "give", "write", "short", "detail",
         "details", "describe", "study", "material", "also", "called", "given",
+        "following", "organisms", "organism", "correct", "incorrect", "statement",
+        "statements", "select", "choose", "option", "options", "these", "above",
+        "like", "not", "does", "do",
         "kya", "hai", "batao", "dikhao", "samjhao", "iska", "uska", "diagram",
         "figure", "similar", "practice", "pyq", "mcq", "question", "questions",
     }
-    norm_q = re.sub(r"\bmayer\b", "mayr", search_query.lower(), flags=re.IGNORECASE)
+    norm_q = re.sub(r"\bmayer\b", "mayr", stem_only.lower(), flags=re.IGNORECASE)
     core_terms = [
         w for w in re.findall(r"[a-zA-Z]{3,}", norm_q)
         if w not in generic_words
     ]
+    is_mcq_input = bool(re.search(r"\([a-d1-4]\)", search_query, flags=re.IGNORECASE))
     if core_terms:
-        all_retrieved_text = " ".join(c.text_content.lower() for c in retrieved[:5])
+        all_retrieved_text = " ".join(c.text_content.lower() for c in retrieved)
         matched_terms = [t for t in core_terms if t in all_retrieved_text]
-        theory_candidates = [c for c in retrieved[:5] if not _is_practice_source(c)]
+        candidates_to_check = retrieved if is_mcq_input else [c for c in retrieved if not _is_practice_source(c)]
         min_hits = max(1, (len(core_terms) + 1) // 2)
         has_explanatory_hit = any(
             sum(1 for t in core_terms if re.search(rf"\b{re.escape(t)}\b", sent.lower())) >= min_hits
-            and not _is_mcq_noise(sent)
-            for c in theory_candidates
+            and (is_mcq_input or not _is_mcq_noise(sent))
+            for c in candidates_to_check
             for sent in _split_clean_sentences(c.text_content)
+        ) or any(
+            sum(1 for t in core_terms if re.search(rf"\b{re.escape(t)}\b", c.text_content.lower())) >= len(core_terms)
+            for c in candidates_to_check
         )
         if not matched_terms or not has_explanatory_hit:
             fallback = build_missing_info_lesson(subject_name, chapter_name, mode, question)

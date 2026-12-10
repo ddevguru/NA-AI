@@ -248,6 +248,7 @@ def seed_initial_data(db: Session) -> None:
     # 7. Auto-import Chapter 1 bundle on Render if not yet imported (even if stuck/partial uploads exist)
     import json
     import os
+    import re
     from datetime import datetime, timezone
     from pathlib import Path
     from sqlalchemy import func
@@ -256,6 +257,9 @@ def seed_initial_data(db: Session) -> None:
 
     bundle_path = Path(__file__).resolve().parents[2] / "seed_ch1_bundle.json"
     if os.environ.get("RENDER") and bundle_path.exists():
+        # Rename any legacy source titles containing 'Allen' to Indraprastha Academy branding
+        for legacy_src in db.query(KnowledgeSource).filter(KnowledgeSource.title.ilike("%allen%")).all():
+            legacy_src.title = re.sub(r"\ballen\b", "Academy", legacy_src.title, flags=re.IGNORECASE)
         # Restore any bundle-seeded sources that were accidentally set to Failed on reprocess
         db.query(KnowledgeSource).filter(
             KnowledgeSource.is_published.is_(True),
